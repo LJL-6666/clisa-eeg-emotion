@@ -55,25 +55,25 @@ class Preprocessing():
         self.raw.resample(n_freq)
 
     # Should cut the data into pieces than do the interpolation
-    def bad_channels_interpolate(self,thresh1=None,thresh2=None,proportion=0.3):
-        data = self.raw.get_data()
-        # We found that the data shape of epochs is 3 dims
-        # print(data.shape)
-        if len(data.shape) > 2:
-            data = np.squeeze(data)
-        Bad_chns = []
-        value = 0
-        # Delete the much larger point
-        if thresh1 != None:
-            md = np.median(np.abs(data))
-            value = np.where(np.abs(data) > (thresh1 * md),0,1)[0]
-        if thresh2 != None:
-            value = np.where((np.abs(data)) > thresh2,0,1)[0]
-        # Use the standard to pick out the bad channels
-        Bad_chns = np.argwhere((np.mean((1-value),axis=0)>proportion))
-        if Bad_chns.size > 0:
-            self.raw.info['bads'].extend([self.montage_index[str(bad)] for bad in Bad_chns] )
-            print('Bad channels: ',self.raw.info['bads'])
+    def bad_channels_interpolate(self, thresh1=None, thresh2=None, proportion=0.3):
+        if thresh1 is None and thresh2 is None:
+            print('No bad channel currently')
+            return
+
+        amplitude = np.abs(self.raw.get_data())
+        # Raw is (channel, time); Epochs is (epoch, channel, time).
+        sample_axes = (0, 2) if amplitude.ndim == 3 else -1
+        threshold = thresh2 if thresh2 is not None else thresh1 * np.median(amplitude)
+        fraction = np.mean(amplitude > threshold, axis=sample_axes)
+        detected = [name for name, is_bad in zip(self.raw.ch_names, fraction > proportion)
+                    if is_bad]
+
+        if detected:
+            bads = list(dict.fromkeys(self.raw.info['bads'] + detected))
+            if len(bads) == len(self.raw.ch_names):
+                raise ValueError('Cannot interpolate because all channels are marked bad.')
+            self.raw.info['bads'] = bads
+            print('Bad channels: ', bads)
             self.raw = self.raw.interpolate_bads()
         else:
             print('No bad channel currently')
