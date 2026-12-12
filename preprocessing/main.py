@@ -18,6 +18,38 @@ args = parser.parse_args()
 clisa_or_not = args.clisa_or_not
 
 
+def bind_video_ids(events, selection, remark_video_ids, subject):
+    """Map retained epoch event rows to the video ID in their event blocks."""
+    video_by_end_row = {}
+    video = None
+    has_start = False
+    for row, code in enumerate(events[:, 2]):
+        if 1 <= code <= 28:
+            if video is not None:
+                raise ValueError(f"{subject}: multiple video IDs before end event row {row}")
+            video = int(code)
+        elif code == 101 and video is not None:
+            has_start = True
+        elif code == 102:
+            if video is None or not has_start:
+                raise ValueError(f"{subject}: missing video ID or start before end event row {row}")
+            video_by_end_row[row] = video
+            video = None
+            has_start = False
+
+    expected_ids = list(range(1, 29))
+    if video is not None or sorted(video_by_end_row.values()) != expected_ids:
+        raise ValueError(f"{subject}: expected exactly one complete trial for each video 1–28")
+    remark_ids = [np.asarray(item).item() for item in np.ravel(remark_video_ids)]
+    if list(video_by_end_row.values()) != remark_ids:
+        raise ValueError(f"{subject}: event video IDs do not match the rating-file order")
+
+    rows = list(selection)
+    if len(rows) != len(expected_ids) or set(rows) != set(video_by_end_row):
+        raise ValueError(f"{subject}: one or more of the 28 video epochs were dropped")
+    return [video_by_end_row[row] for row in rows]
+
+
 if __name__ == '__main__':
 
     foldPaths = '../../Recording_info.csv'
@@ -54,16 +86,13 @@ if __name__ == '__main__':
         cut_seconds = -30; event_id = 102;
         epochs = mne.Epochs(original_raw, events, event_id=event_id, tmin=cut_seconds, tmax=0, preload=True)
 
-        # Trigger segmentation
-        video_trigger_index = np.where((trigger!=0)&(trigger<29))[0]
+        video_ids = bind_video_ids(events, epochs.selection, vids, sub)
 
         eeg_Data_saved = None
         if clisa_or_not == 'yes':
             eeg_clisa = None
 
-        for index,pos in enumerate(video_trigger_index):
-
-            video = trigger[pos]
+        for index, video in enumerate(video_ids):
 
             # The final 30s trial
 
